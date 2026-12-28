@@ -10,23 +10,19 @@
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center p-4">
 
   <div class="w-full max-w-3xl">
-    <!-- Cabeçalho -->
     <header class="text-center my-6">
       <h1 class="text-3xl font-extrabold text-emerald-400">🍀 Bolão Mega-Sena</h1>
       <p class="text-slate-300 mt-1 text-sm">Toque em um número verde para reservar. Após confirmado, ele bloqueia automaticamente.</p>
       <div class="flex justify-center gap-4 mt-4 text-xs font-semibold">
-        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Disponível (<span id="count-free">60</span>)</span>
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Disponível (<span id="count-free">0</span>)</span>
         <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-rose-600 inline-block"></span> Bloqueado (<span id="count-taken">0</span>)</span>
       </div>
     </header>
 
-    <!-- Alerta de diagnóstico -->
     <div id="alerta-erro" class="hidden mb-4 p-3.5 rounded-xl bg-amber-950/80 border border-amber-500/60 text-amber-200 text-xs"></div>
 
-    <!-- Grade 01 a 60 -->
     <div id="grid" class="grid grid-cols-5 sm:grid-cols-6 gap-2.5"></div>
 
-    <!-- Ações -->
     <div class="mt-6 flex flex-wrap gap-3 justify-center">
       <button type="button" onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-5 rounded-xl shadow transition text-sm">
         📋 Copiar lista para o WhatsApp
@@ -41,7 +37,6 @@
 
     <p id="status-msg" class="text-center text-xs text-slate-400 mt-3 min-h-[1rem]"></p>
 
-    <!-- Registro de quem escolheu -->
     <section class="mt-8 bg-slate-800/80 border border-slate-700 rounded-2xl p-4">
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-base font-bold text-emerald-400">📝 Registro de Escolhas</h2>
@@ -64,7 +59,6 @@
     </section>
   </div>
 
-  <!-- Modal de Escolha -->
   <div id="modal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
     <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
       <h2 class="text-xl font-bold text-center text-emerald-400">Reservar número <span id="modal-num"></span></h2>
@@ -79,19 +73,12 @@
   </div>
 
   <script>
-    // ======= CONFIGURAÇÃO DO SUPABASE =======
     const SUPABASE_URL = 'https://nknaluyfwmxbbznyrrhb.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbmFsdXlmd214YmJ6bnlycmhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0NzcwNDAsImV4cCI6MjExNDA1MzA0MH0.z42bSHHzX9Kc9Dvhyliz3zRXfgZfQC_HpDhVVVimTJc';
-    // ========================================
 
     const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    let numeros = Array.from({ length: 60 }, (_, i) => ({
-      numero: i + 1,
-      nome: null,
-      escolhido_em: null
-    }));
-    let modoOffline = false;
+    let numeros = [];
     let numeroSelecionado = null;
 
     function formatar(n) {
@@ -109,28 +96,35 @@
       const box = document.getElementById('alerta-erro');
       if (!msg) {
         box.classList.add('hidden');
-        box.textContent = '';
+        box.innerHTML = '';
         return;
       }
       box.classList.remove('hidden');
-      box.textContent = msg;
+      box.innerHTML = msg;
     }
 
     async function carregarNumeros() {
       const { data, error } = await sb
         .from('megasena_numeros')
-        .select('*')
+        .select('numero, nome, escolhido_em')
         .order('numero', { ascending: true });
 
       if (error) {
-        modoOffline = true;
-        mostrarAlerta(`⚠️ Falha ao conectar no Supabase (${error.message}). Verifique se a tabela megasena_numeros e as policies RLS foram criadas no SQL Editor.`);
+        numeros = [];
+        mostrarAlerta(`⚠️ Erro no SELECT: <strong>${error.message}</strong> (código: ${error.code || '—'}). Confira tabela e policy de leitura.`);
         renderizar();
         renderizarRegistro();
         return;
       }
 
-      modoOffline = false;
+      if (!data || data.length === 0) {
+        numeros = [];
+        mostrarAlerta('⚠️ A tabela <strong>megasena_numeros</strong> retornou 0 linhas (vazia ou bloqueada por RLS). Rode o <code>INSERT INTO megasena_numeros</code> no SQL Editor.');
+        renderizar();
+        renderizarRegistro();
+        return;
+      }
+
       mostrarAlerta('');
       numeros = data;
       renderizar();
@@ -179,7 +173,7 @@
         .filter(n => n.nome)
         .sort((a, b) => new Date(b.escolhido_em || 0) - new Date(a.escolhido_em || 0));
 
-      countEl.textContent = `${reservados.length} de 60 reservadas`;
+      countEl.textContent = `${reservados.length} de ${numeros.length || 60} reservadas`;
 
       if (reservados.length === 0) {
         tbody.innerHTML = '<tr><td colspan="3" class="py-4 text-center text-slate-500 text-xs">Nenhuma dezena reservada ainda.</td></tr>';
@@ -223,11 +217,6 @@
       const num = numeroSelecionado;
       const agora = new Date().toISOString();
 
-      if (modoOffline) {
-        alert('Sincronização com o Supabase indisponível no momento. Corrija o erro exibido no topo antes de confirmar.');
-        return;
-      }
-
       const btn = document.getElementById('btn-confirmar');
       btn.disabled = true;
       btn.textContent = 'Salvando...';
@@ -261,7 +250,7 @@
 
     function copiarResumoWhatsApp() {
       const escolhidos = numeros.filter(n => n.nome);
-      let texto = `🍀 *BOLÃO MEGA-SENA — ESCOLHAS (${escolhidos.length}/60)*\n\n`;
+      let texto = `🍀 *BOLÃO MEGA-SENA — ESCOLHAS (${escolhidos.length}/${numeros.length || 60})*\n\n`;
       numeros.forEach(n => {
         texto += `${formatar(n.numero)} - ${n.nome ? n.nome : '_(livre)_'}\n`;
       });
@@ -287,4 +276,21 @@
     }
 
     function mostrarStatus(msg) {
-      document.getElementById('status-msg').
+      document.getElementById('status-msg').textContent = msg;
+    }
+
+    sb.channel('megasena-realtime')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'megasena_numeros' }, payload => {
+        const idx = numeros.findIndex(n => n.numero === payload.new.numero);
+        if (idx !== -1) {
+          numeros[idx] = payload.new;
+          renderizar();
+          renderizarRegistro();
+        }
+      })
+      .subscribe();
+
+    carregarNumeros();
+  </script>
+</body>
+</html>
