@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bolão Mega-Sena — Escolha sua Dezena</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center p-4">
+
+  <div class="w-full max-w-2xl">
+    <!-- Cabeçalho -->
+    <header class="text-center my-6">
+      <h1 class="text-3xl font-extrabold text-emerald-400">🍀 Bolão Mega-Sena</h1>
+      <p class="text-slate-300 mt-1 text-sm">Toque em um número verde para reservar. Após confirmado, ele bloqueia automaticamente.</p>
+      <div class="flex justify-center gap-4 mt-4 text-xs font-semibold">
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Disponível (<span id="count-free">60</span>)</span>
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-rose-600 inline-block"></span> Bloqueado (<span id="count-taken">0</span>)</span>
+      </div>
+    </header>
+
+    <!-- Grade 01 a 60 -->
+    <div id="grid" class="grid grid-cols-5 sm:grid-cols-6 gap-2.5"></div>
+
+    <!-- Ações -->
+    <div class="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+      <button onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-6 rounded-xl shadow transition">
+        📋 Copiar lista para o WhatsApp
+      </button>
+    </div>
+
+    <p id="status-msg" class="text-center text-xs text-slate-400 mt-4 h-4"></p>
+  </div>
+
+  <!-- Modal de Escolha -->
+  <div id="modal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+      <h2 class="text-xl font-bold text-center text-emerald-400">Reservar número <span id="modal-num"></span></h2>
+      <p class="text-xs text-slate-400 text-center mt-1">Digite seu nome exatamente como no grupo:</p>
+      <input id="input-nome" type="text" placeholder="Ex: João Silva" maxlength="30"
+        class="w-full mt-4 p-3 rounded-lg bg-slate-900 border border-slate-600 text-white focus:outline-none focus:border-emerald-400" />
+      <div class="flex gap-2 mt-5">
+        <button onclick="fecharModal()" class="flex-1 py-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Cancelar</button>
+        <button id="btn-confirmar" onclick="confirmarEscolha()" class="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ======= CONFIGURE SUAS CHAVES AQUI =======
+    const SUPABASE_URL = 'SUA_SUPABASE_URL';
+    const SUPABASE_ANON_KEY = 'SUA_SUPABASE_ANON_KEY';
+    // ==========================================
+
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let numeros = [];
+    let numeroSelecionado = null;
+
+    function formatar(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    async function carregarNumeros() {
+      const { data, error } = await sb
+        .from('megasena_numeros')
+        .select('*')
+        .order('numero', { ascending: true });
+
+      if (error) {
+        mostrarStatus('Erro ao carregar números: ' + error.message);
+        return;
+      }
+      numeros = data;
+      renderizar();
+    }
+
+    function renderizar() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+
+      let livres = 0;
+      let ocupados = 0;
+
+      numeros.forEach(item => {
+        const ocupado = Boolean(item.nome);
+        if (ocupado) ocupados++; else livres++;
+
+        const btn = document.createElement('button');
+        btn.className = ocupado
+          ? 'rounded-xl p-2 bg-rose-700/90 border border-rose-500/40 text-rose-100 cursor-not-allowed flex flex-col items-center justify-center min-h-[64px]'
+          : 'rounded-xl p-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition border border-emerald-400/40 text-white shadow flex flex-col items-center justify-center min-h-[64px]';
+
+        btn.innerHTML = `
+          <span class="text-xl font-black leading-none">${formatar(item.numero)}</span>
+          <span class="text-[10px] mt-1 truncate max-w-full px-1 opacity-90">${ocupado ? item.nome : 'Livre'}</span>
+        `;
+
+        if (!ocupado) {
+          btn.onclick = () => abrirModal(item.numero);
+        } else {
+          btn.disabled = true;
+        }
+        grid.appendChild(btn);
+      });
+
+      document.getElementById('count-free').textContent = livres;
+      document.getElementById('count-taken').textContent = ocupados;
+    }
+
+    function abrirModal(num) {
+      numeroSelecionado = num;
+      document.getElementById('modal-num').textContent = formatar(num);
+      const input = document.getElementById('input-nome');
+      input.value = '';
+      const modal = document.getElementById('modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => input.focus(), 100);
+    }
+
+    function fecharModal() {
+      numeroSelecionado = null;
+      const modal = document.getElementById('modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function confirmarEscolha() {
+      const nome = document.getElementById('input-nome').value.trim();
+      if (!nome) {
+        alert('Por favor, digite seu nome.');
+        return;
+      }
+
+      const btn = document.getElementById('btn-confirmar');
+      btn.disabled = true;
+      btn.textContent = 'Salvando...';
+
+      // Só atualiza se nome ainda for NULL no banco
+      const { data, error } = await sb
+        .from('megasena_numeros')
+        .update({ nome: nome, escolhido_em: new Date().toISOString() })
+        .eq('numero', numeroSelecionado)
+        .is('nome', null)
+        .select();
+
+      btn.disabled = false;
+      btn.textContent = 'Confirmar';
+
+      if (error) {
+        alert('Erro ao salvar: ' + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        alert('Ops! Alguém acabou de escolher esse número antes de você. Escolha outro.');
+        fecharModal();
+        carregarNumeros();
+        return;
+      }
+
+      fecharModal();
+      mostrarStatus(`✅ Número ${formatar(numeroSelecionado)} reservado para ${nome}!`);
+      carregarNumeros();
+    }
+
+    function copiarResumoWhatsApp() {
+      const escolhidos = numeros.filter(n => n.nome);
+      let texto = `🍀 *BOLÃO MEGA-SENA — ESCOLHAS (${escolhidos.length}/60)*\n\n`;
+      numeros.forEach(n => {
+        texto += `${formatar(n.numero)} - ${n.nome ? n.nome : '_(livre)_'}\n`;
+      });
+      navigator.clipboard.writeText(texto).then(() => {
+        mostrarStatus('📋 Resumo copiado! Agora é só colar no grupo do WhatsApp.');
+      });
+    }
+
+    function mostrarStatus(msg) {
+      document.getElementById('status-msg').textContent = msg;
+    }
+
+    // Escuta mudanças em tempo real
+    sb.channel('megasena-realtime')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'megasena_numeros' }, payload => {
+        const idx = numeros.findIndex(n => n.numero === payload.new.numero);
+        if (idx !== -1) {
+          numeros[idx] = payload.new;
+          renderizar();
+        }
+      })
+      .subscribe();
+
+    carregarNumeros();
+  </script>
+</body>
+</html>
