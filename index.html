@@ -9,7 +9,7 @@
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center p-4">
 
-  <div class="w-full max-w-2xl">
+  <div class="w-full max-w-3xl">
     <!-- Cabeçalho -->
     <header class="text-center my-6">
       <h1 class="text-3xl font-extrabold text-emerald-400">🍀 Bolão Mega-Sena</h1>
@@ -20,17 +20,48 @@
       </div>
     </header>
 
+    <!-- Alerta de diagnóstico -->
+    <div id="alerta-erro" class="hidden mb-4 p-3.5 rounded-xl bg-amber-950/80 border border-amber-500/60 text-amber-200 text-xs"></div>
+
     <!-- Grade 01 a 60 -->
     <div id="grid" class="grid grid-cols-5 sm:grid-cols-6 gap-2.5"></div>
 
     <!-- Ações -->
-    <div class="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-      <button onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-6 rounded-xl shadow transition">
+    <div class="mt-6 flex flex-wrap gap-3 justify-center">
+      <button onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-5 rounded-xl shadow transition text-sm">
         📋 Copiar lista para o WhatsApp
+      </button>
+      <button onclick="exportarCSV()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2.5 px-5 rounded-xl transition text-sm">
+        ⬇️ Baixar registro (CSV)
+      </button>
+      <button onclick="carregarNumeros()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold py-2.5 px-4 rounded-xl transition text-sm">
+        🔄 Atualizar
       </button>
     </div>
 
-    <p id="status-msg" class="text-center text-xs text-slate-400 mt-4 h-4"></p>
+    <p id="status-msg" class="text-center text-xs text-slate-400 mt-3 min-h-[1rem]"></p>
+
+    <!-- Registro de quem escolheu -->
+    <section class="mt-8 bg-slate-800/80 border border-slate-700 rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-emerald-400">📝 Registro de Escolhas</h2>
+        <span id="registro-count" class="text-xs text-slate-400">0 reservas</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-400 text-xs">
+              <th class="py-2 pr-3">Dezena</th>
+              <th class="py-2 pr-3">Apostador</th>
+              <th class="py-2">Horário</th>
+            </tr>
+          </thead>
+          <tbody id="registro-body" class="divide-y divide-slate-700/60">
+            <tr><td colspan="3" class="py-4 text-center text-slate-500 text-xs">Nenhuma dezena reservada ainda.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <!-- Modal de Escolha -->
@@ -38,7 +69,7 @@
     <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
       <h2 class="text-xl font-bold text-center text-emerald-400">Reservar número <span id="modal-num"></span></h2>
       <p class="text-xs text-slate-400 text-center mt-1">Digite seu nome exatamente como no grupo:</p>
-      <input id="input-nome" type="text" placeholder="Ex: João Silva" maxlength="30"
+      <input id="input-nome" type="text" placeholder="Ex: João Silva" maxlength="40"
         class="w-full mt-4 p-3 rounded-lg bg-slate-900 border border-slate-600 text-white focus:outline-none focus:border-emerald-400" />
       <div class="flex gap-2 mt-5">
         <button onclick="fecharModal()" class="flex-1 py-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Cancelar</button>
@@ -53,26 +84,70 @@
     const SUPABASE_ANON_KEY = 'SUA_SUPABASE_ANON_KEY';
     // ==========================================
 
-    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    let numeros = [];
+    const configValida =
+      SUPABASE_URL.startsWith('https://') &&
+      !SUPABASE_URL.includes('SUA_SUPABASE_URL') &&
+      !SUPABASE_ANON_KEY.includes('SUA_SUPABASE_ANON_KEY');
+
+    const sb = configValida ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+    let numeros = Array.from({ length: 60 }, (_, i) => ({
+      numero: i + 1,
+      nome: null,
+      escolhido_em: null
+    }));
+    let modoOffline = false;
     let numeroSelecionado = null;
 
     function formatar(n) {
       return String(n).padStart(2, '0');
     }
 
+    function formatarHora(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '—';
+      return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function mostrarAlerta(msg) {
+      const box = document.getElementById('alerta-erro');
+      if (!msg) {
+        box.classList.add('hidden');
+        box.textContent = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.textContent = msg;
+    }
+
     async function carregarNumeros() {
+      if (!sb) {
+        modoOffline = true;
+        mostrarAlerta('⚠️ Chaves do Supabase não configuradas no index.html. Exibindo grade local de teste (não sincroniza com o grupo).');
+        renderizar();
+        renderizarRegistro();
+        return;
+      }
+
       const { data, error } = await sb
         .from('megasena_numeros')
         .select('*')
         .order('numero', { ascending: true });
 
       if (error) {
-        mostrarStatus('Erro ao carregar números: ' + error.message);
+        modoOffline = true;
+        mostrarAlerta(`⚠️ Falha ao conectar no Supabase (${error.message}). Verifique URL, Anon Key, tabela megasena_numeros e políticas RLS.`);
+        renderizar();
+        renderizarRegistro();
         return;
       }
+
+      modoOffline = false;
+      mostrarAlerta('');
       numeros = data;
       renderizar();
+      renderizarRegistro();
     }
 
     function renderizar() {
@@ -87,6 +162,7 @@
         if (ocupado) ocupados++; else livres++;
 
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = ocupado
           ? 'rounded-xl p-2 bg-rose-700/90 border border-rose-500/40 text-rose-100 cursor-not-allowed flex flex-col items-center justify-center min-h-[64px]'
           : 'rounded-xl p-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition border border-emerald-400/40 text-white shadow flex flex-col items-center justify-center min-h-[64px]';
@@ -106,6 +182,30 @@
 
       document.getElementById('count-free').textContent = livres;
       document.getElementById('count-taken').textContent = ocupados;
+    }
+
+    function renderizarRegistro() {
+      const tbody = document.getElementById('registro-body');
+      const countEl = document.getElementById('registro-count');
+
+      const reservados = numeros
+        .filter(n => n.nome)
+        .sort((a, b) => new Date(b.escolhido_em || 0) - new Date(a.escolhido_em || 0));
+
+      countEl.textContent = `${reservados.length} de 60 reservadas`;
+
+      if (reservados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="py-4 text-center text-slate-500 text-xs">Nenhuma dezena reservada ainda.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = reservados.map(item => `
+        <tr>
+          <td class="py-2 pr-3 font-extrabold text-emerald-400">${formatar(item.numero)}</td>
+          <td class="py-2 pr-3 text-slate-100">${item.nome}</td>
+          <td class="py-2 text-slate-400 text-xs">${formatarHora(item.escolhido_em)}</td>
+        </tr>
+      `).join('');
     }
 
     function abrirModal(num) {
@@ -133,15 +233,29 @@
         return;
       }
 
+      const num = numeroSelecionado;
+      const agora = new Date().toISOString();
+
+      if (modoOffline || !sb) {
+        const idx = numeros.findIndex(n => n.numero === num);
+        if (idx !== -1 && !numeros[idx].nome) {
+          numeros[idx] = { ...numeros[idx], nome, escolhido_em: agora };
+        }
+        fecharModal();
+        renderizar();
+        renderizarRegistro();
+        mostrarStatus(`✅ [Local] Número ${formatar(num)} reservado para ${nome}.`);
+        return;
+      }
+
       const btn = document.getElementById('btn-confirmar');
       btn.disabled = true;
       btn.textContent = 'Salvando...';
 
-      // Só atualiza se nome ainda for NULL no banco
       const { data, error } = await sb
         .from('megasena_numeros')
-        .update({ nome: nome, escolhido_em: new Date().toISOString() })
-        .eq('numero', numeroSelecionado)
+        .update({ nome, escolhido_em: agora })
+        .eq('numero', num)
         .is('nome', null)
         .select();
 
@@ -161,7 +275,7 @@
       }
 
       fecharModal();
-      mostrarStatus(`✅ Número ${formatar(numeroSelecionado)} reservado para ${nome}!`);
+      mostrarStatus(`✅ Número ${formatar(num)} reservado para ${nome}!`);
       carregarNumeros();
     }
 
@@ -176,20 +290,38 @@
       });
     }
 
+    function exportarCSV() {
+      const linhas = ['dezena,apostador,escolhido_em'];
+      numeros.forEach(n => {
+        const nomeLimpo = (n.nome || '').replaceAll('"', '""');
+        linhas.push(`${formatar(n.numero)},"${nomeLimpo}",${n.escolhido_em || ''}`);
+      });
+      const blob = new Blob([linhas.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bolao-megasena-registro.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      mostrarStatus('⬇️ Arquivo CSV baixado com o registro completo.');
+    }
+
     function mostrarStatus(msg) {
       document.getElementById('status-msg').textContent = msg;
     }
 
-    // Escuta mudanças em tempo real
-    sb.channel('megasena-realtime')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'megasena_numeros' }, payload => {
-        const idx = numeros.findIndex(n => n.numero === payload.new.numero);
-        if (idx !== -1) {
-          numeros[idx] = payload.new;
-          renderizar();
-        }
-      })
-      .subscribe();
+    if (sb) {
+      sb.channel('megasena-realtime')
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'megasena_numeros' }, payload => {
+          const idx = numeros.findIndex(n => n.numero === payload.new.numero);
+          if (idx !== -1) {
+            numeros[idx] = payload.new;
+            renderizar();
+            renderizarRegistro();
+          }
+        })
+        .subscribe();
+    }
 
     carregarNumeros();
   </script>
