@@ -28,13 +28,13 @@
 
     <!-- Ações -->
     <div class="mt-6 flex flex-wrap gap-3 justify-center">
-      <button onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-5 rounded-xl shadow transition text-sm">
+      <button type="button" onclick="copiarResumoWhatsApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-5 rounded-xl shadow transition text-sm">
         📋 Copiar lista para o WhatsApp
       </button>
-      <button onclick="exportarCSV()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2.5 px-5 rounded-xl transition text-sm">
+      <button type="button" onclick="exportarCSV()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2.5 px-5 rounded-xl transition text-sm">
         ⬇️ Baixar registro (CSV)
       </button>
-      <button onclick="carregarNumeros()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold py-2.5 px-4 rounded-xl transition text-sm">
+      <button type="button" onclick="carregarNumeros()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold py-2.5 px-4 rounded-xl transition text-sm">
         🔄 Atualizar
       </button>
     </div>
@@ -45,7 +45,7 @@
     <section class="mt-8 bg-slate-800/80 border border-slate-700 rounded-2xl p-4">
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-base font-bold text-emerald-400">📝 Registro de Escolhas</h2>
-        <span id="registro-count" class="text-xs text-slate-400">0 reservas</span>
+        <span id="registro-count" class="text-xs text-slate-400">0 de 60 reservadas</span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
@@ -72,24 +72,19 @@
       <input id="input-nome" type="text" placeholder="Ex: João Silva" maxlength="40"
         class="w-full mt-4 p-3 rounded-lg bg-slate-900 border border-slate-600 text-white focus:outline-none focus:border-emerald-400" />
       <div class="flex gap-2 mt-5">
-        <button onclick="fecharModal()" class="flex-1 py-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Cancelar</button>
-        <button id="btn-confirmar" onclick="confirmarEscolha()" class="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold">Confirmar</button>
+        <button type="button" onclick="fecharModal()" class="flex-1 py-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Cancelar</button>
+        <button type="button" id="btn-confirmar" onclick="confirmarEscolha()" class="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold">Confirmar</button>
       </div>
     </div>
   </div>
 
   <script>
-    // ======= CONFIGURE SUAS CHAVES AQUI =======
-    const SUPABASE_URL = 'SUA_SUPABASE_URL';
-    const SUPABASE_ANON_KEY = 'SUA_SUPABASE_ANON_KEY';
-    // ==========================================
+    // ======= CONFIGURAÇÃO DO SUPABASE =======
+    const SUPABASE_URL = 'https://nknaluyfwmxbbznyrrhb.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbmFsdXlmd214YmJ6bnlycmhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0NzcwNDAsImV4cCI6MjExNDA1MzA0MH0.z42bSHHzX9Kc9Dvhyliz3zRXfgZfQC_HpDhVVVimTJc';
+    // ========================================
 
-    const configValida =
-      SUPABASE_URL.startsWith('https://') &&
-      !SUPABASE_URL.includes('SUA_SUPABASE_URL') &&
-      !SUPABASE_ANON_KEY.includes('SUA_SUPABASE_ANON_KEY');
-
-    const sb = configValida ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let numeros = Array.from({ length: 60 }, (_, i) => ({
       numero: i + 1,
@@ -122,14 +117,6 @@
     }
 
     async function carregarNumeros() {
-      if (!sb) {
-        modoOffline = true;
-        mostrarAlerta('⚠️ Chaves do Supabase não configuradas no index.html. Exibindo grade local de teste (não sincroniza com o grupo).');
-        renderizar();
-        renderizarRegistro();
-        return;
-      }
-
       const { data, error } = await sb
         .from('megasena_numeros')
         .select('*')
@@ -137,7 +124,7 @@
 
       if (error) {
         modoOffline = true;
-        mostrarAlerta(`⚠️ Falha ao conectar no Supabase (${error.message}). Verifique URL, Anon Key, tabela megasena_numeros e políticas RLS.`);
+        mostrarAlerta(`⚠️ Falha ao conectar no Supabase (${error.message}). Verifique se a tabela megasena_numeros e as policies RLS foram criadas no SQL Editor.`);
         renderizar();
         renderizarRegistro();
         return;
@@ -236,15 +223,8 @@
       const num = numeroSelecionado;
       const agora = new Date().toISOString();
 
-      if (modoOffline || !sb) {
-        const idx = numeros.findIndex(n => n.numero === num);
-        if (idx !== -1 && !numeros[idx].nome) {
-          numeros[idx] = { ...numeros[idx], nome, escolhido_em: agora };
-        }
-        fecharModal();
-        renderizar();
-        renderizarRegistro();
-        mostrarStatus(`✅ [Local] Número ${formatar(num)} reservado para ${nome}.`);
+      if (modoOffline) {
+        alert('Sincronização com o Supabase indisponível no momento. Corrija o erro exibido no topo antes de confirmar.');
         return;
       }
 
@@ -307,23 +287,4 @@
     }
 
     function mostrarStatus(msg) {
-      document.getElementById('status-msg').textContent = msg;
-    }
-
-    if (sb) {
-      sb.channel('megasena-realtime')
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'megasena_numeros' }, payload => {
-          const idx = numeros.findIndex(n => n.numero === payload.new.numero);
-          if (idx !== -1) {
-            numeros[idx] = payload.new;
-            renderizar();
-            renderizarRegistro();
-          }
-        })
-        .subscribe();
-    }
-
-    carregarNumeros();
-  </script>
-</body>
-</html>
+      document.getElementById('status-msg').
